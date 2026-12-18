@@ -36,8 +36,8 @@ app="$tmp/DerivedData/Build/Products/Release-iphoneos/GameShell.app"
 test -f "$app/GameShell.pck"
 test -x "$app/GameShell"
 test -z "$(find "$app" -name 'embedded.mobileprovision' -print -quit)"
-xcrun lipo -verify_arch arm64 "$app/GameShell"
-plutil -extract PackImportVersion raw "$app/Info.plist"
+xcrun lipo "$app/GameShell" -verify_arch arm64
+test "$(plutil -extract PackImportVersion raw -o - -- "$app/Info.plist")" = 1
 mkdir -p "$tmp/package/Payload"
 ditto "$app" "$tmp/package/Payload/GameShell.app"
 (cd "$tmp/package" && /usr/bin/zip -q -yr "$root/out/GameShell-iOS-shell.ipa" Payload)
