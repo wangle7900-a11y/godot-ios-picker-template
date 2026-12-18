@@ -85,6 +85,8 @@ static NSString *CopySelectedPackage(NSURL *source) {
 @interface PackImportController : NSObject <UIDocumentPickerDelegate>
 @property(nonatomic,assign) BOOL busy;
 @property(nonatomic,strong) NSTimer *timer;
+@property(nonatomic,strong) UIDocumentPickerViewController *activePicker;
+@property(nonatomic,assign) NSUInteger missingWindowTicks;
 @end
 
 @implementation PackImportController
@@ -100,7 +102,16 @@ static NSString *CopySelectedPackage(NSURL *source) {
     });
 }
 - (void)checkRequest:(NSTimer *)timer {
-    if (self.busy || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    if (self.activePicker) {
+        if (self.activePicker.viewIfLoaded.window) self.missingWindowTicks = 0;
+        else if (++self.missingWindowTicks > 14) {
+            self.activePicker = nil;
+            self.busy = NO;
+            PickerState(@"again");
+        }
+    }
+    if (self.busy) return;
     NSURL *url = PackDocument(@".pack-import.request");
     NSString *request = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL];
     if (!request.length) return;
@@ -122,29 +133,51 @@ static NSString *CopySelectedPackage(NSURL *source) {
     if (!root || root.presentedViewController) {PickerState(@"again"); return;}
     self.busy = YES;
     PickerState(@"picker");
+    UTType *pack = [UTType typeWithFilenameExtension:@"pck" conformingToType:UTTypeData];
+    NSArray<UTType *> *types = pack ? @[pack, UTTypeItem] : @[UTTypeItem];
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-                                              initForOpeningContentTypes:@[UTTypeData] asCopy:NO];
+                                              initForOpeningContentTypes:types asCopy:NO];
+    self.activePicker = picker;
+    self.missingWindowTicks = 0;
     picker.allowsMultipleSelection = NO;
     picker.delegate = self;
     picker.modalPresentationStyle = UIModalPresentationFullScreen;
     [root presentViewController:picker animated:YES completion:nil];
 }
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    if (controller != self.activePicker) return;
+    self.activePicker = nil;
     self.busy = NO;
     PickerState(@"cancel");
 }
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentAtURL:(NSURL *)url {
+    [self documentPicker:controller didPickDocumentsAtURLs:@[url]];
+}
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    if (controller != self.activePicker) return;
+    self.activePicker = nil;
     NSURL *source = urls.firstObject;
     if (!source) { self.busy = NO; PickerState(@"cancel");return; }
-    PickerState(@"copy:0");
+    PickerState(@"opening");
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
         @autoreleasepool {
             BOOL scoped = [source startAccessingSecurityScopedResource];
             __block NSString *state = @"read";
             NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 45LL*NSEC_PER_SEC),
+                           dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+                @synchronized (coordinator) {
+                    NSString *current = [NSString stringWithContentsOfURL:PackDocument(@".pack-import.state")
+                                                                encoding:NSUTF8StringEncoding error:NULL];
+                    if ([current isEqualToString:@"opening"]) [coordinator cancel];
+                }
+            });
             NSError *error = nil;
             [coordinator coordinateReadingItemAtURL:source options:NSFileCoordinatorReadingWithoutChanges
-                                              error:&error byAccessor:^(NSURL *local) { state = CopySelectedPackage(local); }];
+                                              error:&error byAccessor:^(NSURL *local) {
+                @synchronized (coordinator) { PickerState(@"copy:0"); }
+                state = CopySelectedPackage(local);
+            }];
             if (scoped) [source stopAccessingSecurityScopedResource];
             dispatch_async(dispatch_get_main_queue(), ^{
                 self.busy = NO;
