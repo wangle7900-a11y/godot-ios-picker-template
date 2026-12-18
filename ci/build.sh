@@ -5,7 +5,10 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 tmp="$(mktemp -d "${RUNNER_TEMP:-/tmp}/godot.XXXXXX")"
 mkdir -p export out
+# The prebuilt Metal renderer references symbols introduced in the iOS 26 SDK.
+export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
 xcodebuild -version
+xcrun --sdk iphoneos --show-sdk-version
 base=https://github.com/godotengine/godot-builds/releases/download/4.7.1-stable
 fetch() {
     curl --fail --location --retry 4 --retry-delay 5 --output "$tmp/$1" "$base/$1"

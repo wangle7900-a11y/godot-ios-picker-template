@@ -92,7 +92,9 @@ static NSString *CopySelectedPackage(NSURL *source) {
     dispatch_async(dispatch_get_main_queue(), ^{
         static PackImportController *bridge;
         bridge = [PackImportController new];
-        [NSFileManager.defaultManager removeItemAtURL:PackDocument(@".pack-import.part") error:NULL];
+        for (NSString *name in @[@".pack-import.part", @".pack-import.request", @".pack-import.state"]) {
+            [NSFileManager.defaultManager removeItemAtURL:PackDocument(name) error:NULL];
+        }
         bridge.timer = [NSTimer scheduledTimerWithTimeInterval:0.35 target:bridge
                                                       selector:@selector(checkRequest:) userInfo:nil repeats:YES];
     });
