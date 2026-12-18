@@ -1,0 +1,11 @@
+launcher/.godot/
+launcher/*.import
+launcher/*.uid
+out/
+export/
+*.pck
+*.ipa
+*.p12
+*.mobileprovision
+*.key
+.DS_Store

@@ -1,0 +1,6 @@
+[gd_scene format=3]
+[node name="IncompleteShell" type="Label"]
+offset_left = 90.0
+offset_top = 88.0
+theme_override_font_sizes/font_size = 30
+text = "Build shell only. Finish local packaging before signing this app."
