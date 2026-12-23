@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+if [[ -d /Applications/Xcode_26.3.app ]]; then export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer; fi
 xcodebuild -version
 root=$PWD
 cd "$RUNNER_TEMP"
