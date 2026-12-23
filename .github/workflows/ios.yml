@@ -9,13 +9,15 @@ concurrency:
 jobs:
   build:
     name: iOS arm64 · unsigned
-    runs-on: macos-15-intel
-    timeout-minutes: 35
+    runs-on: macos-15
+    timeout-minutes: 175
     steps:
       - name: Check out launcher sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Build Metal device library with isolated shader jobs
+        run: bash ci/engine.sh
       - name: Export the iOS project and build a device app
         run: bash ci/build.sh
       - name: Save the unsigned shell and its checksum

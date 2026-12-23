@@ -1,0 +1,82 @@
+--- a/servers/rendering/renderer_rd/shader_rd.cpp
++++ b/servers/rendering/renderer_rd/shader_rd.cpp
+@@ -403,6 +403,34 @@
+ 	return stage_sources;
+ }
+ 
++// Pipeline workers can all block on the mobile shader mutex while its
++// owner waits for a shader group. Keep variant jobs off that queue on iOS.
++#ifdef IOS_ENABLED
++static WorkerThreadPool *ios_variant_pool = nullptr;
++
++void shader_rd_ios_pool_start() {
++	DEV_ASSERT(!ios_variant_pool);
++	ios_variant_pool = memnew(WorkerThreadPool(false));
++	ios_variant_pool->init(2);
++}
++
++void shader_rd_ios_pool_stop() {
++	if (ios_variant_pool) {
++		memdelete(ios_variant_pool);
++		ios_variant_pool = nullptr;
++	}
++}
++#endif
++
++static WorkerThreadPool *shader_variant_pool() {
++#ifdef IOS_ENABLED
++	DEV_ASSERT(ios_variant_pool);
++	return ios_variant_pool;
++#else
++	return WorkerThreadPool::get_singleton();
++#endif
++}
++
+ void ShaderRD::_compile_variant(uint32_t p_variant, CompileData p_data) {
+ 	uint32_t variant = group_to_variant_map[p_data.group][p_variant];
+ 	if (!variants_enabled[variant]) {
+@@ -732,7 +760,7 @@
+ 	compile_data.version = p_version;
+ 	compile_data.group = p_group;
+ 
+-	WorkerThreadPool::GroupID group_task = WorkerThreadPool::get_singleton()->add_template_group_task(this, &ShaderRD::_compile_variant, compile_data, group_to_variant_map[p_group].size(), -1, true, SNAME("ShaderCompilation"));
++	WorkerThreadPool::GroupID group_task = shader_variant_pool()->add_template_group_task(this, &ShaderRD::_compile_variant, compile_data, group_to_variant_map[p_group].size(), -1, true, SNAME("ShaderCompilation"));
+ 	p_version->group_compilation_tasks.write[p_group] = group_task;
+ }
+ 
+@@ -741,7 +769,7 @@
+ 		return;
+ 	}
+ 	WorkerThreadPool::GroupID group_task = p_version->group_compilation_tasks[p_group];
+-	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group_task);
++	shader_variant_pool()->wait_for_group_task_completion(group_task);
+ 	p_version->group_compilation_tasks.write[p_group] = 0;
+ 
+ 	bool all_valid = true;
+--- a/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
++++ b/servers/rendering/renderer_rd/renderer_compositor_rd.cpp
+@@ -450,7 +450,15 @@
+ 
+ RendererCompositorRD *RendererCompositorRD::singleton = nullptr;
+ 
++#ifdef IOS_ENABLED
++extern void shader_rd_ios_pool_start();
++extern void shader_rd_ios_pool_stop();
++#endif
++
+ RendererCompositorRD::RendererCompositorRD() {
++#ifdef IOS_ENABLED
++	shader_rd_ios_pool_start();
++#endif
+ 	uniform_set_cache = memnew(UniformSetCacheRD);
+ 	framebuffer_cache = memnew(FramebufferCacheRD);
+ 
+@@ -533,4 +541,7 @@
+ 	memdelete(framebuffer_cache);
+ 	ShaderRD::set_shader_cache_user_dir(String());
+ 	ShaderRD::set_shader_cache_res_dir(String());
+-}
++#ifdef IOS_ENABLED
++	shader_rd_ios_pool_stop();
++#endif
++}

@@ -24,6 +24,11 @@ templates="$HOME/Library/Application Support/Godot/export_templates/4.7.1.stable
 mkdir -p "$templates"
 unzip -p "$tmp/Godot_v4.7.1-stable_export_templates.tpz" templates/ios.zip > "$templates/ios.zip"
 unzip -tq "$templates/ios.zip"
+lib=libgodot.ios.release.xcframework/ios-arm64/libgodot.a
+mkdir -p "$tmp/replacement/$(dirname "$lib")"
+cp "$RUNNER_TEMP/metal-device.a" "$tmp/replacement/$lib"
+(cd "$tmp/replacement" && zip -q "$templates/ios.zip" "$lib")
+unzip -p "$templates/ios.zip" "$lib" | cmp - "$RUNNER_TEMP/metal-device.a"
 "$godot" --headless --path "$root/launcher" --import
 "$godot" --headless --path "$root/launcher" --export-release iOS "$root/export/GameShell.ipa"
 python3 ci/patch_export.py
@@ -38,6 +43,9 @@ test -x "$app/GameShell"
 test -z "$(find "$app" -name 'embedded.mobileprovision' -print -quit)"
 xcrun lipo "$app/GameShell" -verify_arch arm64
 test "$(plutil -extract PackImportVersion raw -o - -- "$app/Info.plist")" = 1
+xcrun nm "$app/GameShell" > "$tmp/symbols"
+grep shader_rd_ios_pool_start "$tmp/symbols"
+grep shader_rd_ios_pool_stop "$tmp/symbols"
 mkdir -p "$tmp/package/Payload"
 ditto "$app" "$tmp/package/Payload/GameShell.app"
 (cd "$tmp/package" && /usr/bin/zip -q -yr "$root/out/GameShell-iOS-shell.ipa" Payload)
