@@ -89,11 +89,68 @@ static NSString *CopySelectedPackage(NSURL *source) {
 @property(nonatomic,assign) NSUInteger missingWindowTicks;
 @end
 
+#include <mach/mach.h>
+#include <os/proc.h>
+#include <atomic>
+
+// Optional local diagnostics. Only active while the launcher requests a trace.
+static void StartResourceMonitor(void) {
+    static dispatch_source_t timer;
+    static std::atomic<bool> ping(false);
+    static std::atomic<uint64_t> last(0);
+    static uint64_t peak = 0;
+    static bool active = false;
+    static unsigned ticks = 0;
+    NSURL *requestURL = PackDocument(@".resource-monitor");
+    NSURL *output = PackDocument(@"Resource-status.txt");
+    NSURL *previous = PackDocument(@"Resource-previous.txt");
+    NSFileManager *fm = NSFileManager.defaultManager;
+    [fm removeItemAtURL:requestURL error:NULL];
+    timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0,
+                                   dispatch_queue_create("org.example.resource.trace", DISPATCH_QUEUE_SERIAL));
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), NSEC_PER_SEC/2, NSEC_PER_SEC/20);
+    dispatch_source_set_event_handler(timer, ^{
+        @autoreleasepool {
+            if (![fm fileExistsAtPath:requestURL.path]) { active = false; return; }
+            if (!active) {
+                [fm removeItemAtURL:previous error:NULL];
+                [fm moveItemAtURL:output toURL:previous error:NULL];
+                active = true;
+                peak = 0;
+                ticks = 0;
+                last.store((uint64_t)(NSProcessInfo.processInfo.systemUptime * 1000));
+            }
+            if (++ticks > 1200) { [fm removeItemAtURL:requestURL error:NULL]; return; }
+            task_vm_info_data_t info = {};
+            mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+            if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) != KERN_SUCCESS ||
+                count < TASK_VM_INFO_REV1_COUNT) return;
+            uint64_t now = (uint64_t)(NSProcessInfo.processInfo.systemUptime * 1000);
+            uint64_t prev = last.load();
+            if (!ping.exchange(true)) dispatch_async(dispatch_get_main_queue(), ^{
+                last.store((uint64_t)(NSProcessInfo.processInfo.systemUptime * 1000));
+                ping.store(false);
+            });
+            if (info.phys_footprint > peak) peak = info.phys_footprint;
+            FILE *log = fopen(output.fileSystemRepresentation, "a");
+            if (log) {
+                fprintf(log, "%.3f footprint %llu peak %llu available %llu main_gap_ms %llu\n",
+                        NSDate.date.timeIntervalSince1970, (unsigned long long)info.phys_footprint,
+                        (unsigned long long)peak, (unsigned long long)os_proc_available_memory(),
+                        (unsigned long long)(now >= prev ? now-prev : 0));
+                fclose(log);
+            }
+        }
+    });
+    dispatch_resume(timer);
+}
+
 @implementation PackImportController
 + (void)load {
     dispatch_async(dispatch_get_main_queue(), ^{
         static PackImportController *bridge;
         bridge = [PackImportController new];
+        StartResourceMonitor();
         for (NSString *name in @[@".pack-import.part", @".pack-import.request", @".pack-import.state"]) {
             [NSFileManager.defaultManager removeItemAtURL:PackDocument(name) error:NULL];
         }
