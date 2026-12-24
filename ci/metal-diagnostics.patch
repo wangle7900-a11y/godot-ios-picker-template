@@ -1,0 +1,12 @@
+--- a/drivers/metal/metal_objects_shared.cpp
++++ b/drivers/metal/metal_objects_shared.cpp
+@@ -724,6 +724,9 @@
+ 			_entry->name.get_data(), SHADER_STAGE_NAMES[_entry->stage], _entry->key.short_sha());
+ 	NS::Error *error = nullptr;
+ 	_library = NS::TransferPtr(_device->newLibrary(_source.get(), _options.get(), &error));
++	if (!_library && error != nullptr) {
++		ERR_PRINT(vformat("Metal library %s failed: %s", _entry->name.get_data(), error->localizedDescription()->utf8String()));
++	}
+ 	os_signpost_interval_end(LOG_INTERVALS, compile_id, "shader_compile");
+ 	_error = error;
+ 	_device = nullptr;
