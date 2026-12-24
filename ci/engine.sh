@@ -12,6 +12,7 @@ cd godot-4.7.1-stable
 git apply --check "$root/ci/ios-shader-pool.patch"
 git apply "$root/ci/ios-shader-pool.patch"
 git apply "$root/ci/metal-diagnostics.patch"
+git apply "$root/ci/parser-memory.patch"
 ../tools/bin/scons platform=ios arch=arm64 target=template_release vulkan=no metal=yes lto=none optimize=speed production=no -j4
 ls -lh bin/
 cp bin/libgodot.ios.template_release.arm64.a "$RUNNER_TEMP/metal-device.a"

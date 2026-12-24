@@ -1,0 +1,94 @@
+--- a/modules/gdscript/gdscript_cache.h
++++ b/modules/gdscript/gdscript_cache.h
+@@ -128,6 +128,7 @@
+ 	static void add_static_script(Ref<GDScript> p_script);
+ 	static void remove_static_script(const String &p_fqcn);
+ 
++	static void release_parsers_after_load();
+ 	static void clear();
+ 
+ 	GDScriptCache();
+--- a/modules/gdscript/gdscript_cache.cpp
++++ b/modules/gdscript/gdscript_cache.cpp
+@@ -456,6 +456,26 @@
+ 	singleton->static_gdscript_cache.erase(p_fqcn);
+ }
+ 
++void GDScriptCache::release_parsers_after_load() {
++	MutexLock lock(singleton->mutex);
++	if (singleton->cleared || !singleton->shallow_gdscript_cache.is_empty() || !singleton->dependencies.is_empty()) {
++		return;
++	}
++	// Only called at the main-thread barrier after loading a complete script graph.
++	// Hold parser references until their cyclic links have all been severed.
++	RBSet<Ref<GDScriptParserRef>> refs;
++	for (KeyValue<String, GDScriptParserRef *> &E : singleton->parser_map) {
++		refs.insert(E.value);
++	}
++	for (Ref<GDScriptParserRef> &ref : refs) {
++		if (ref.is_valid()) {
++			ref->clear();
++		}
++	}
++	refs.clear();
++	print_line(vformat("Parser cache trimmed, %d remain", singleton->parser_map.size()));
++}
++
+ void GDScriptCache::clear() {
+ 	if (singleton == nullptr) {
+ 		return;
+--- a/modules/gdscript/gdscript.cpp
++++ b/modules/gdscript/gdscript.cpp
+@@ -809,8 +809,9 @@
+ #endif
+ 
+ 	valid = false;
++	Error err;
++	{
+ 	GDScriptParser parser;
+-	Error err;
+ 	if (!binary_tokens.is_empty()) {
+ 		err = parser.parse_binary(binary_tokens, path);
+ 	} else {
+@@ -878,6 +879,15 @@
+ 		}
+ 	}
+ #endif
++
++	}
++	// The temporary analyzer, compiler and local syntax tree have no remaining
++	// users. Release them before recursively finishing dependent scripts.
++	err = GDScriptCache::finish_compiling(path);
++	if (err != OK) {
++		reloading = false;
++		return ERR_COMPILATION_FAILED;
++	}
+ 
+ 	if (can_run) {
+ 		err = _static_init();
+@@ -2609,6 +2619,10 @@
+ }
+ 
+ void GDScriptLanguage::frame() {
++	if (ProjectSettings::get_singleton()->has_meta(SNAME("_trim_parser_cache_after_load"))) {
++		ProjectSettings::get_singleton()->remove_meta(SNAME("_trim_parser_cache_after_load"));
++		GDScriptCache::release_parsers_after_load();
++	}
+ #ifdef DEBUG_ENABLED
+ 	if (profiling) {
+ 		MutexLock lock(mutex);
+--- a/modules/gdscript/gdscript_compiler.cpp
++++ b/modules/gdscript/gdscript_compiler.cpp
+@@ -3316,11 +3316,7 @@
+ 		GDScriptCache::add_static_script(p_script);
+ 	}
+ 
+-	err = GDScriptCache::finish_compiling(main_script->path);
+-	if (err) {
+-		_set_error(R"(Failed to compile depended scripts.)", nullptr);
+-	}
+-	return err;
++	return OK;
+ }
+ 
+ String GDScriptCompiler::get_error() const {
