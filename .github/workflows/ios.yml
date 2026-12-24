@@ -9,7 +9,7 @@ concurrency:
 jobs:
   build:
     name: iOS arm64 · unsigned
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 240
     steps:
       - name: Check out launcher sources
